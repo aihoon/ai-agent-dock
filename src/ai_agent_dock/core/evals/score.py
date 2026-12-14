@@ -54,6 +54,7 @@ class Case:
     reflections: list[str] = field(default_factory=list)  # reflexion 케이스가 실행마다 새로 시작하는 교훈(실제 data/reflections.md는 건드리지 않는다, C19 Q19)
     shape: str | None = None  # compare 케이스의 질문 모양(simple, noevidence …). 비교표가 이것으로 묶는다(C90 Q4)
     level: str | None = None  # compare 케이스의 난이도: easy, medium, hard(C90 Q11)
+    expect_shape: str | None = None  # conductor가 골라야 할 질문 모양(C91-1 Q8)
 
 
 def load_cases(path: Path) -> list[Case]:
@@ -143,9 +144,12 @@ def check_workflow(
     routes: list[str] | None = None,
     verdict: str | None = None,
     workers: list[str] | None = None,
+    shape: str | None = None,
 ) -> list[str]:
-    """워크플로 케이스의 마지막 상태, 고쳐 쓴 횟수, 고른 경로, 판정, 쓴 worker를 본다(C10 D22, C14 Q8, C15, C16)."""
+    """워크플로 케이스의 마지막 상태, 고쳐 쓴 횟수, 고른 경로, 판정, 쓴 worker, 모양을 본다(C10 D22, C14 Q8, C15, C16, C91-1)."""
     failures = []
+    if case.expect_shape and shape != case.expect_shape:
+        failures.append(f"모양이 {case.expect_shape}가 아니라 {shape}이었다")
     if case.expect_route and route != case.expect_route:
         failures.append(f"경로가 {case.expect_route}이 아니라 {route}이었다")
     if case.expect_routes is not None and sorted(routes or []) != sorted(case.expect_routes):

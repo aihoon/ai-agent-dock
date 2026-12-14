@@ -154,6 +154,7 @@ def test_each_workflow_names_its_count():
         "reflexion": "다시 쓴 횟수",
         "debate": "토론 라운드",
         "corrective-rag": "다시 찾은 횟수",
+        "conductor": "되묻기 횟수",
         "prompt-chaining": "",
         "routing": "",
         "sectioning": "",

@@ -292,7 +292,7 @@ def test_evaluate_keeps_each_voting_run_for_the_stability_comparison():
 def test_workflows_do_not_import_each_other():  # 표는 따로, 도구만 workflows/common.py에서(Q20). C17에서 모든 워크플로로 넓혔다
     folder = Path(__file__).resolve().parent.parent / "src" / "ai_agent_dock" / "workflows"
     names = sorted(p.stem for p in folder.glob("*.py") if p.stem not in ("__init__", "common"))
-    assert len(names) == 11  # C22 corrective-rag
+    assert len(names) == 12  # C91-1 conductor. conductor는 고를 목록(WORKFLOWS)을 실행할 때 가져온다
     for name in names:
         text = (folder / f"{name}.py").read_text(encoding="utf-8")
         assert [o for o in names if o != name and f"from .{o} import" in text] == [], name

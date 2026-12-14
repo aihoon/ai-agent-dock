@@ -39,6 +39,7 @@ class CaseResult:
     seconds: float = 0
     shape: str | None = None  # 케이스의 질문 모양과 난이도(C90). 비교표가 케이스 파일 없이 읽는다.
     level: str | None = None
+    picked: list[str] = field(default_factory=list)  # conductor 실행마다 "고른 모양 → 실행 방법"(C91-1). 맞혀도 남겨 분류를 센다.
 
     @property
     def passed(self) -> bool:
@@ -108,6 +109,8 @@ def evaluate(
             take()  # 노드 안 delegate의 결과는 on_result로 이미 모였다. 두 번 세지 않는다.
             outcome.tools = [name for c in children for name in called_tools(c)]
             outcome.answer = result.answer
+            if result.shape:
+                outcome.picked.append(f"{result.shape} → {result.route}")
             if result.verdict:
                 outcome.verdicts.append(f"{result.verdict} ({', '.join(result.ballots or [])})")
             if case.llm_judge and judge:  # 노드의 Tool 결과가 근거다. 없으면(코드로 검색) None, 즉 "넘기지 못함"(C17 Q29, C23 Q3)
@@ -171,7 +174,7 @@ def run_workflow_case(
         result = runner.resume(result.run_id, decisions.pop(0) if decisions else "approve")
     answer = AgentResult(answer=result.answer, status="completed", steps=0, history=[])
     children = finished()
-    failures = check_workflow(case, result.status, result.revisions, result.route, routes=result.routes, verdict=result.verdict, workers=result.workers)
+    failures = check_workflow(case, result.status, result.revisions, result.route, routes=result.routes, verdict=result.verdict, workers=result.workers, shape=result.shape)
     return check(case, answer, children) + failures, result, children
 
 

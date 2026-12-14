@@ -1,8 +1,8 @@
 """reflexion 워크플로(C19): main이 답을 쓰고(act), evaluator가 판정하고(evaluate), 실패하면 reflector가 교훈 한 줄을 쓴다(reflect).
 
-다시 쓸 때는 이전 답 없이 질문과 교훈만 받아 처음부터 쓴다(Q11, C17과 다른 점). 반성을 거쳐 통과하면 그 교훈을
-data/reflections.md에 저장해 다음 실행(다른 질문, 다른 세션)의 첫 시도부터 넣는다(Q3). 논문의 Actor, Evaluator, Self-Reflection이
-act, evaluate, reflect다(Shinn 외, 2023).
+다시 쓸 때는 이전 답 없이 질문과 교훈만 받아 처음부터 쓴다(Q11, C17과 다른 점). 
+반성을 거쳐 통과하면 그 교훈을 data/reflections.md에 저장해 다음 실행(다른 질문, 다른 세션)의 첫 시도부터 넣는다(Q3). 
+논문의 Actor, Evaluator, Self-Reflection이 act, evaluate, reflect다(Shinn 외, 2023).
 
 기준표는 C17의 4개에 작성자는 모르는 팀 규칙 2개를 더한다(4.3절). 교훈으로 배울 것이 분명히 보이게 하려는 시연용이다.
 """
