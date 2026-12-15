@@ -71,6 +71,9 @@ def test_list_is_newest_first_and_skips_broken_files(tmp_path):
     store = SessionStore(tmp_path)
     store.save(SessionRecord(id="old", name="옛", provider="openai"))
     store.save(SessionRecord(id="new", name="새", provider="openai"))
+    old = json.loads((tmp_path / "old.json").read_text(encoding="utf-8"))  # 두 저장이 같은 초에 일어나므로 old를 앞 시각으로 옮긴다
+    old["updated"] = "2000-01-01T00:00:00"
+    (tmp_path / "old.json").write_text(json.dumps(old), encoding="utf-8")
     (tmp_path / "broken.json").write_text("{깨짐", encoding="utf-8")
     assert [r.id for r in store.list()][0] == "new" and len(store.list()) == 2
 

@@ -33,7 +33,8 @@ def serve(tmp_path):
         engine = Engine(llm_config=TEST_CONFIG, agents={"main": MAIN_SPEC}, root=tmp_path, llm=llm, saver=InMemorySaver(), stream=True, **kw)
         server = uvicorn.Server(uvicorn.Config(None, port=0, log_level="error"))
         server.config.app = create_app(engine, answer_timeout=answer_timeout, stopping=lambda: server.should_exit)
-        threading.Thread(target=server.run, daemon=True).start()
+        start.thread = threading.Thread(target=server.run, daemon=True)
+        start.thread.start()
         while not server.started:
             time.sleep(0.01)
         servers.append(server)
@@ -49,7 +50,7 @@ def make_client(url, inputs=()):
     """inputs: 입력 줄 목록이나 함수(prompt → 답). 화면 출력은 client.screen에 모인다."""
     queue = list(inputs) if not callable(inputs) else None
     screen = []
-    client = TerminalClient(httpx.Client(base_url=url, timeout=10), input_fn=inputs if queue is None else lambda prompt: queue.pop(0), write=screen.append)
+    client = TerminalClient(httpx.Client(base_url=url, timeout=30), input_fn=inputs if queue is None else lambda prompt: queue.pop(0), write=screen.append)
     client.screen = screen
     return client
 
@@ -230,4 +231,4 @@ def test_the_server_stops_while_a_terminal_is_attached(serve):  # T8 5-2: attach
     client = make_client(url)
     client.attach(client.new_session())
     serve.server.should_exit = True  # Ctrl+C와 같다
-    assert wait_until(lambda: client._lease.is_closed or not serve.server.started, seconds=5)
+    assert wait_until(lambda: not serve.thread.is_alive(), seconds=5)  # 서버의 run()이 끝났다

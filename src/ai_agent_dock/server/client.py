@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-import threading
 from collections.abc import Callable, Iterator
 
 import httpx
@@ -32,15 +31,6 @@ def events(lines: Iterator[str]) -> Iterator[dict]:
     for line in lines:
         if line.startswith("data: "):
             yield json.loads(line[len("data: ") :])
-
-
-def _drain(stream: Iterator[dict]) -> None:
-    """attach 연결의 ping을 읽어 버린다. leave()가 연결을 닫으면 끝난다."""
-    try:
-        for _ in stream:
-            pass
-    except Exception:  # 닫힌 연결을 읽으면 오류가 난다. 놓아주는 중이니 무시한다.
-        pass
 
 
 class TerminalClient:
@@ -86,8 +76,10 @@ class TerminalClient:
         stream = events(response.iter_lines())
         first = next(stream)
         self.leave()
+        # ping은 읽지 않고 소켓 버퍼에 쌓아 둔다. 다른 스레드가 읽고 있으면 Linux에서는 close()가 연결을 끊지 못해 서버가 떠난 것을 모른다(CI).
+        # ponytail: 15초마다 몇 바이트라 하루에 수십 KB. 며칠 켜 두는 client가 생기면 읽는 쪽에서 소켓을 shutdown 한다.
         self.session, self.token, self.resumed, self._lease = session_id, first["token"], first["resumed"], response
-        threading.Thread(target=_drain, args=(stream,), daemon=True).start()
+        self._unread = stream  # 이 generator가 지워지면 응답도 닫혀 세션을 놓친다. 연결을 쓰는 동안 잡아 둔다.
         return None
 
     def leave(self) -> None:
