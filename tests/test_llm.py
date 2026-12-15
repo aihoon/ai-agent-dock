@@ -71,3 +71,28 @@ def test_default_provider_is_openai_when_unset(monkeypatch):
     llm_client.config_from_env()
 
     assert seen == ["openai"]
+
+
+def test_sdk_clients_get_timeout_and_retries_from_env(monkeypatch):  # C92 Q11
+    from ai_agent_dock.core.llm.providers import anthropic as anthropic_provider, openai as openai_provider
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setenv("LLM_TIMEOUT", "7.5")
+    monkeypatch.setenv("LLM_MAX_RETRIES", "4")
+    for provider in (openai_provider, anthropic_provider):
+        provider._client.cache_clear()
+        client = provider._client()
+        assert (client.timeout, client.max_retries) == (7.5, 4)
+        provider._client.cache_clear()
+    monkeypatch.delenv("LLM_TIMEOUT")
+    monkeypatch.delenv("LLM_MAX_RETRIES")
+    client = openai_provider._client()
+    assert (client.timeout, client.max_retries) == (120.0, 2)
+    openai_provider._client.cache_clear()
+    monkeypatch.setenv("LLM_MAX_RETRIES", "0")  # 리뷰 R3: 재시도 끄기
+    assert openai_provider._client().max_retries == 0
+    openai_provider._client.cache_clear()
+    monkeypatch.setenv("LLM_MAX_RETRIES", "-1")  # 잘못된 값은 시작할 때(config_from_env) 알린다
+    with pytest.raises(ValueError, match="LLM_MAX_RETRIES"):
+        llm_client.config_from_env("openai")

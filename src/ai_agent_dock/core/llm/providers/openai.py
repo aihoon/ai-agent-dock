@@ -14,6 +14,7 @@ from openai import OpenAI  # 절대 import이므로 이 파일 이름(openai.py)
 
 from ai_agent_dock.env import env_int, env_str
 
+from . import client_options
 from ..types import (
     AssistantMessage,
     LLMConfig,
@@ -32,7 +33,7 @@ DEFAULT_MODEL = "gpt-6-luna"
 @cache
 def _client() -> OpenAI:
     # OPENAI_API_KEY는 SDK가 환경에서 읽는다. 연결을 재사용하려고 한 번만 만든다.
-    return OpenAI()
+    return OpenAI(**client_options())  # 제한 시간과 재시도는 .env로 정한다(C92 Q11).
 
 
 def to_input(history: list[Message]) -> list[Any]:

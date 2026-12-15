@@ -1,0 +1,11 @@
+# push마다 테스트(C92). 실제 모델 평가는 --live가 없어 건너뛴다.
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --frozen
+      - run: uv run pytest -q

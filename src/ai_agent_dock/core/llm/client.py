@@ -14,6 +14,7 @@ from types import ModuleType
 
 from ai_agent_dock.env import env_str
 
+from .providers import client_options
 from .tokens import fill_tokens
 from .types import LLMConfig, LLMRequest, LLMResponse
 
@@ -37,6 +38,7 @@ def config_from_env(provider: str | None = None) -> LLMConfig:
 
     제공자 우선순위: provider 인자 > 환경 변수 LLM_PROVIDER > 기본값 openai.
     """
+    client_options()  # 제한 시간과 재시도 값이 틀렸으면 첫 모델 호출이 아니라 시작할 때 알린다.
     return _provider(provider or env_str("LLM_PROVIDER", "openai")).config_from_env()
 
 

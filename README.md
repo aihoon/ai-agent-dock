@@ -6,6 +6,8 @@ Tool 호출, 스킬, 세션 기반 대화를 갖춘 플랫폼을 만들고, 그 
 ## 현재 단계
 C22 완료(Corrective RAG: 문서를 찾은 뒤 grader 에이전트가 조각마다 관련성을 correct, ambiguous, incorrect로 평가하고, correct가 없으면 검색어를 핵심 낱말로 재작성해 다시 찾은 뒤(최대 2번), 고른 조각만으로 출처를 붙여 답한다. CRAG(Yan 외 2024)). 워크플로 패턴 트랙(C13~C22)의 열 번째 단계다. C23 완료(평가 잣대 맞추기: 워크플로 케이스도 노드 안의 Tool 호출과 오류로 판정하고, LLM 판정에 노드의 Tool 결과를 근거로 넘기고, 케이스마다 LLM 호출 수·토큰·시간을 결과 파일에 남긴다. 끝 줄은 워크플로마다 횟수 이름을 쓴다). C90 완료(패턴 비교와 선택 기준: 질문 모양 6개 × 난이도 3개의 같은 질문을 main과 맞는 워크플로로 같은 규칙으로 평가해 비교표 CSV를 뽑고, 모양마다 무엇을 쓸지 선택 기준표를 만든다. 새 기능 장이 끝날 때마다 다시 돌린다). C91-1 완료(conductor: 질문의 의도, 구조, `shape`(질문 유형)를 보이고, 모호하면 이유를 붙여 확인하거나 되묻은 뒤, C90 선택 기준표로 워크플로 하나나 main을 골라 돌린다. Adaptive-RAG, CLAM). 다음은 C24부터 새 기능, C91-2(질문을 나눠 조각마다 실행 방법 고르기), C99 플랫폼과 프로덕션 하드닝. 태그: `c0`, `c1`, `c1.1`, `c2`, `c3`, `c4`, `c5`, `c5.1`, `c6`, `c7`, `c8`, `c9`, `c10`, `c11`, `c12`, `c13`, `c14`, `c14.1`, `c15`, `c16`, `c17`, `c18`, `c19`, `c20`, `c21`, `c22`, `c23`, `c90`, `c90.01`(첫 코드 리뷰로 고친 것), `c90.02`(ponytail-audit 정리), `c91-1`.
 
+C92 진행 중(API 서버와 기본 하드닝: composition root를 `engine/`의 `build_engine()`과 `open_session()`으로 옮기고, FastAPI 서버(`uv run agent-dock-server`)와 터미널 client(`uv run agent-dock`)로 로컬 터미널 여러 개가 각자 세션으로 동시에 대화한다. 세션은 한 터미널만 쓰고(attach 연결), 장기 메모리는 글로벌 + 세션, 교훈은 세션만. 모델 호출 제한 시간과 재시도, Docker, GitHub Actions).
+
 ## 실행
 
 ```bash
@@ -15,6 +17,11 @@ uv run pytest            # 테스트(네트워크 없이 실행)
 uv run python examples/walkthrough.py --scenario error   # 루프 동작을 단계별로 본다(모델 없이)
 uv run python examples/walkthrough.py                    # 실제 모델로 단계별 확인(.env 필요)
 uv run python examples/chat.py                           # 대화형 CLI(.env 필요). 스트리밍 여부는 AGENT_STREAM 또는 --stream/--no-stream
+uv run python examples/chat.py --session 20261215-102311-7f18  # 저장된 세션을 이어 감(번호는 시작 줄이나 /sessions)
+uv run agent-dock-server                                       # API 서버(C92, 127.0.0.1:8000). 시작 7단계는 서버 로그에 나온다
+uv run agent-dock                                              # 터미널 client. 새 세션을 만들고 번호를 보여 준다. 터미널을 여러 개 열어도 된다
+uv run agent-dock --session 20261215-102311-7f18               # 그 세션에 바로 붙는다(다른 터미널이 쓰는 중이면 알리고 끝낸다)
+scripts/docker-run.sh 8011                                     # Docker로 빌드하고 서버를 띄운다(밖 포트 8011, 기본 8000). 덮어쓰는 -e 값의 이유는 스크립트 주석
 uv run python examples/chat_walkthrough.py --scenario memory --stream   # 글자 조각이 도착하는 모습(모델 없이)
 uv run python examples/chat_walkthrough.py --scenario mcp               # MCP 서버의 Tool을 부르는 모습(모델 없이, 서버는 실제로 띄움)
 uv run python examples/chat_walkthrough.py --scenario skill             # 스킬 본문을 load_skill로 불러 따르는 모습(모델 없이)
@@ -43,10 +50,10 @@ uv run python examples/chat_walkthrough.py --scenario corrective-rag        # �
 |---|---|
 | `/tokens` | 마지막 턴의 입력(캐시)·출력 토큰, 세션 누적, 지금 이력 크기(다음 호출에 보낼 토큰 수) |
 | `/compact` | 최근 턴(`COMPACT_KEEP_TURNS`, 기본 4)을 뺀 오래된 턴의 큰 Tool 결과를 자르고 요약 하나로 바꾼다. 명령으로만 실행하며, 이력이 `COMPACT_WARN_TOKENS`(기본 100,000)를 넘으면 답 뒤에 안내만 한다 |
-| `/sessions`, `/session 번호` | 저장된 세션 목록을 보고, 번호로 골라 이어 간다. 세션은 턴마다 `data/sessions/`에 자동 저장된다 |
+| `/sessions`, `/session 세션번호` | 저장된 세션 목록을 보고, 세션 번호 전체(예: `20261215-102311-7f18`)로 골라 이어 간다. 세션은 턴마다 `data/sessions/`에 자동 저장된다 |
 | `/session-name 새이름`, `/session-new` | 지금 세션 이름 바꾸기(겹치면 거절), 새 세션 시작. 새 세션 이름은 "날짜 첫 질문 앞 20자"로 자동으로 붙는다 |
-| `/memory`, `/memory-add 내용`, `/memory-delete 번호` | 장기 메모리(`data/memory.md`, 번호 목록) 보기, 더하기, 지우기(확인 후). 메모리는 시스템 프롬프트에 들어가 모든 세션이 쓴다 |
-| `/reflections`, `/reflection-delete 번호` | reflexion 워크플로가 저장한 교훈(`data/reflections.md`, 번호 목록) 보기, 지우기(확인 후). 교훈은 reflexion 안에서만 쓰고, 사람이 더하는 명령은 없다(사실은 `/memory-add`) |
+| `/memory`, `/memory-add 내용`, `/memory-delete 번호` | 장기 메모리 보기, 세션 메모리에 더하기, 지우기(확인 후). 글로벌 메모리(`data/memory.md`)는 모든 세션이 쓰고 사용자가 파일을 직접 고친다. 세션 메모리는 그 세션 파일에 들어가 그 세션만 쓴다(C92) |
+| `/reflections`, `/reflection-delete 번호` | 이 세션에서 reflexion 워크플로가 저장한 교훈 보기, 지우기(확인 후). 교훈은 세션 파일에 들어가 그 세션에서만 쓴다(C92, `data/reflections.md`는 더 읽지 않는다) |
 | `/workflows`, `/workflow 이름 요청`, `/workflow-resume 번호` | 워크플로 목록과 승인 대기 실행 보기, 시작, 승인 대기 실행 이어 가기(아래 "워크플로") |
 | `/agents` | 설치된 에이전트(이름, 설명, Tool 패턴)와 main이 맡길 수 있는 에이전트, 맡기기 깊이 상한, 지금 대화 중인 에이전트(아래 "서브에이전트") |
 | `/agent`, `/agent 이름` | 지금 대화 중인 에이전트 보기, 모델을 부르지 않고 바꾸기(main과 `handoff: true`인 에이전트만, 아래 "Handoff") |
@@ -234,7 +241,7 @@ uv run python scripts/trace_report.py steps    # 가장 최근 세션을 스텝 
 ```bash
 cp mcp.example.json mcp.json    # 연결할 서버를 고친다(git에 올리지 않는다)
 mkdir -p data/sandbox           # 예시의 Filesystem 서버가 접근을 허용하는 유일한 폴더(data/는 git에서 제외)
-# .env에 MCP_CONFIG=mcp.json 을 적거나, 실행할 때 --mcp-config mcp.json 을 준다
+# .env에 MCP_CONFIG=mcp.json 을 적는다
 uv run python examples/chat.py  # /tools 로 연결된 Tool과 출처를 확인한다
 ```
 
@@ -303,7 +310,9 @@ Python 3.12, 패키지 관리는 [uv](https://docs.astral.sh/uv/)를 쓴다.
 - `hooks/`, `hooks.example.json`, `safety.example.json`: 사용자 Hook 스크립트와 설정 예시(복사해서 `hooks.json`, `safety.json`으로 쓴다)
 - `evals/`: 평가 케이스(`cases.jsonl`)와 평가 전용 자료(`fixtures/`)
 - `src/ai_agent_dock/core/session/`: 대화 세션(턴 사이에 이력을 이어 간다. 지금 에이전트와 넘기기, C21), 세션 저장(`store.py`, `data/sessions/`), 컴팩션(`compact.py`)
-- `src/ai_agent_dock/core/memory/`: 장기 메모리(`data/memory.md`). 같은 `MemoryStore`를 reflexion 교훈(`data/reflections.md`)에도 쓴다
+- `src/ai_agent_dock/core/memory/`: 장기 메모리. 글로벌은 `MemoryStore`(`data/memory.md`), 세션 메모리와 세션 교훈은 `ListStore`(세션 파일에 저장)
+- `src/ai_agent_dock/engine/`: composition root(C92). `build_engine()`이 모든 세션이 함께 쓰는 것을, `open_session()`이 세션마다 부품을 만든다. 터미널 입출력은 `terminal.py`
+- `src/ai_agent_dock/server/`: API 서버(`app.py`, FastAPI, SSE)와 터미널 client(`client.py`)
 - `src/ai_agent_dock/core/orchestration/`: 워크플로 실행 기반(`WorkflowRunner`: 시작, 재개, 승인 대기 찾기, 추적 기록). 체크포인트 저장 방식은 밖에서 받는다(채팅은 SQLite, 테스트와 평가는 메모리)
 - `src/ai_agent_dock/workflows/`: 워크플로 정의(`answer_check.py`, `prompt_chaining.py`, `routing.py`, `sectioning.py`, `voting.py`, `orchestrator_workers.py`, `evaluator_optimizer.py`, `plan_and_execute.py`, `reflexion.py`, `debate.py`, `corrective_rag.py`)와 공통 도구(`common.py`). 애플리케이션이 자기 그래프를 정의하는 방식의 첫 예. core는 이 폴더를 import하지 않고, 워크플로끼리도 서로 import하지 않는다
 - `src/ai_agent_dock/core/commands.py`: 슬래시 명령(이름, 사용법, 처리). 응용은 입력을 넘기고 결과를 보여 주기만 한다

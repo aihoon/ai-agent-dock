@@ -1,12 +1,14 @@
 """세션 저장소: 세션을 data/sessions/내부번호.json에 저장하고, 목록을 보여 주고, 불러오고, 이름을 바꾼다.
 
-파일 이름은 바뀌지 않는 내부 번호다. 사용자에게 보이는 이름은 파일 안 맨 위에 한 번만 적는다(C9 D10, D12).
+파일 이름은 바뀌지 않는 내부 번호다. 
+사용자에게 보이는 이름은 파일 안 맨 위에 한 번만 적는다(C9 D10, D12).
 이 모듈은 runtime을 import하지 않는다.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +28,8 @@ class SessionRecord:
     updated: str = ""
     history: list[Message] = field(default_factory=list)
     agent: str = "main"  # 지금 대화 중인 에이전트(C21 Q12). 없는 옛 파일은 main
+    memory: list[str] = field(default_factory=list)  # 세션 메모리(C92 Q10-7). 글로벌 메모리는 data/memory.md
+    reflections: list[str] = field(default_factory=list)  # 세션 교훈(C92 Q10-6). reflexion이 저장한다
 
     @property
     def turns(self) -> int:
@@ -72,6 +76,8 @@ class SessionStore:
         self.directory = directory
 
     def _path(self, session_id: str) -> Path:
+        if not re.fullmatch(r"[\w-]+", session_id):  # 사용자가 친 번호가 폴더 밖 파일을 가리키지 못하게 한다(C92).
+            raise ValueError(f"세션 번호 형식이 아닙니다: {session_id}")
         return self.directory / f"{session_id}.json"
 
     def save(self, record: SessionRecord) -> None:
@@ -85,10 +91,18 @@ class SessionStore:
             "updated": record.updated,
             "history": [message_to_dict(m) for m in record.history],
             "agent": record.agent,
+            "memory": record.memory,
+            "reflections": record.reflections,
         }
         tmp = self._path(record.id).with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(self._path(record.id))  # 다 쓴 뒤 바꿔 끼워서 도중에 꺼져도 이전 파일이 깨지지 않게 한다.
+
+    def exists(self, session_id: str) -> bool:
+        try:
+            return self._path(session_id).is_file()
+        except ValueError:
+            return False
 
     def load(self, session_id: str, provider: str) -> SessionRecord:
         """세션을 불러온다. 저장한 제공자와 지금 제공자가 다르면 raw를 버리고 텍스트와 Tool 요청만 쓴다(D15)."""
@@ -102,6 +116,8 @@ class SessionStore:
             updated=data["updated"],
             history=[message_from_dict(d, keep_raw) for d in data["history"]],
             agent=data.get("agent", "main"),
+            memory=data.get("memory", []),
+            reflections=data.get("reflections", []),
         )
 
     def list(self) -> list[SessionRecord]:

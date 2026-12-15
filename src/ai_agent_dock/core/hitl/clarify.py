@@ -11,7 +11,10 @@ CANCELLED = "사용자가 질문에 답하지 않고 취소했다. 다시 묻지
 
 def make_ask_user_tool(input_fn: Callable[[str], str] = input) -> Tool:
     def ask_user(question: str) -> str:
-        answer = input_fn(f"[질문] {question}\n> ").strip()
+        answer = input_fn(f"[질문] {question}\n> ")
+        if answer is None:  # 서버가 답을 받지 못했다(시간 초과, 연결 끊김, 취소, C92 Q11~Q13).
+            return CANCELLED
+        answer = answer.strip()
         if answer.startswith("/"):  # 슬래시 명령은 답이 아니라 취소로 본다(C10 D25).
             print(f"질문을 취소했습니다. 명령({answer.split()[0]})은 답이 끝난 뒤 다시 입력하세요.")
             return CANCELLED

@@ -1,6 +1,7 @@
-"""장기 메모리: 세션을 넘어 남길 내용을 data/memory.md에 번호 목록으로 저장한다(C9 D16~D19).
+"""장기 메모리: 번호 목록으로 저장한다(C9 D16~D19).
 
-한 줄에 메모 하나, "1. 내용" 형식이다. 사용자가 /memory-add로 쓴 문장을 그대로 저장한다(다듬지 않는다).
+글로벌 메모리는 data/memory.md(한 줄에 메모 하나, "1. 내용")이고 사용자가 파일을 직접 고친다(C92 Q10-5).
+세션 메모리와 세션 교훈은 파일 없이 ListStore에 두고 세션 파일에 함께 저장한다(C92 Q10-6, Q10-7).
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ import re
 from pathlib import Path
 
 NUMBERED = re.compile(r"^\s*\d+\.\s*")
-MEMORY_HEAD = "사용자가 남긴 장기 메모리(세션이 바뀌어도 기억할 사실):"
+MEMORY_HEAD = "사용자가 남긴 장기 메모리(기억할 사실):"
 
 
 def build_memory_index(items: list[str]) -> str:
@@ -42,6 +43,9 @@ class MemoryStore:
         self._write(items)
         return len(items)
 
+    def replace(self, items: list[str]) -> None:
+        self._write(list(items))
+
     def remove(self, number: int) -> str:
         """번호의 메모를 지우고 그 내용을 돌려준다. 남은 메모는 번호를 다시 매긴다."""
         items = self.items()
@@ -50,3 +54,17 @@ class MemoryStore:
         removed = items.pop(number - 1)
         self._write(items)
         return removed
+
+
+class ListStore(MemoryStore):
+    """파일 없는 메모 목록(세션 메모리, 세션 교훈, C92). 세션 파일에 함께 저장한다."""
+
+    def __init__(self, items: list[str] | None = None):
+        self.path = None
+        self._items = list(items or [])
+
+    def items(self) -> list[str]:
+        return list(self._items)
+
+    def _write(self, items: list[str]) -> None:
+        self._items = list(items)

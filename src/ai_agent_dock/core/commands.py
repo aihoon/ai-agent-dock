@@ -1,10 +1,12 @@
 """슬래시 명령(C9 D25): 명령의 이름, 사용법, 설명, 처리를 한 곳에 둔다.
 
-응용(CLI, 나중의 브라우저)은 입력을 find_command로 찾아 실행하고 돌려받은 문장을 화면에 보여 주기만 한다.
-처리 함수는 화면에 직접 출력하지 않고 보여 줄 문장을 돌려준다. 실행 전 확인이 필요한 명령은 confirm이 확인 문장을 주고,
-확인은 응용이 받는다(터미널은 y/N, 브라우저는 대화상자). 응용에만 있는 명령(/exit)은 응용에 둔다.
-의존 방향: 이 모듈은 session, memory, llm, observability, orchestration을 import한다. runtime과 session은 이 모듈을 import하지 않는다.
-워크플로가 사람 승인에서 멈추면 waiting에 승인 요청을 두고, 응용이 메뉴로 답을 받아 answer_workflow를 부른다(C10 D6).
+응용(CLI, 나중의 브라우저)은 입력을 find_command 로 찾아 실행하고 돌려받은 문장을 화면에 보여 주기만 한다.
+처리 함수는 화면에 직접 출력하지 않고 보여 줄 문장을 돌려준다. 
+실행 전 확인이 필요한 명령은 confirm 이 확인 문장을 주고, 확인은 응용이 받는다(터미널은 y/N, 브라우저는 대화상자). 
+응용에만 있는 명령(/exit)은 응용에 둔다.
+의존 방향: 이 모듈은 session, memory, llm, observability, orchestration 을 import한다. 
+runtime 과 session 은 이 모듈을 import 하지 않는다.
+워크플로가 사람 승인에서 멈추면 waiting에 승인 요청을 두고, 응용이 메뉴로 답을 받아 answer_workflow 를 부른다(C10 D6).
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ class CommandContext:
     registry: ToolRegistry
     skills: list[SkillMeta]
     store: SessionStore
-    memory: MemoryStore
+    memory: MemoryStore  # 세션 메모리(C92 Q10-5). /memory-add와 /memory-delete가 고친다.
     make_prompt: Callable[[], str]  # 메모리가 바뀌면 시스템 프롬프트를 다시 조립한다(C9 D20).
     summarize: Callable[[str], str]  # 컴팩션 요약 함수(요약 모델은 응용이 정한다, C9 D8).
     knowledge: Knowledge | None = None
@@ -51,23 +53,29 @@ class CommandContext:
     workflows: WorkflowRunner | None = None  # 워크플로 실행기(C10). None이면 워크플로 명령을 쓸 수 없다.
     waiting: Outcome | None = None  # 사람 승인을 기다리는 워크플로. 응용이 메뉴를 보여 주고 answer_workflow로 답한다.
     agents: AgentTeam | None = None  # 설치된 에이전트(C12). /agents가 보여 준다.
-    reflections: MemoryStore | None = None  # reflexion의 교훈(data/reflections.md, C19). /reflections가 보여 준다.
+    reflections: MemoryStore | None = None  # 세션 교훈(C92 Q10-6). reflexion이 저장하고 /reflections가 보여 준다.
     main_config: Callable[[], AgentConfig] | None = None  # 워크플로가 쓰는 main 설정(넘기기 Tool 없음, C21 Q14). None이면 지금 설정
+    global_memory: MemoryStore | None = None  # 글로벌 메모리(data/memory.md). 사용자가 파일을 직접 고치고 /memory는 보기만 한다(C92 Q10-5).
 
     @property
     def tracer(self):
         return self.session.config.tracer
 
     def ensure_record(self, name: str) -> SessionRecord:
+        """저장 기록. 이름이 없으면(C92: 세션을 열 때 이름 없이 만든다) 이 이름을 붙인다."""
         if self.record is None:
             session_id = self.tracer.session_id if self.tracer else new_session_id()
-            self.record = SessionRecord(id=session_id, name=self.store.unique_name(name), provider=self.session.config.llm_config.provider)
+            self.record = SessionRecord(id=session_id, name="", provider=self.session.config.llm_config.provider)
+        if not self.record.name:
+            self.record.name = self.store.unique_name(name)
         return self.record
 
     def save(self) -> None:
         if self.record is not None:
             self.record.history = self.session.history
             self.record.agent = self.session.agent
+            self.record.memory = self.memory.items()
+            self.record.reflections = self.reflections.items() if self.reflections else []
             self.store.save(self.record)
 
     def after_turn(self, question: str) -> str | None:
@@ -78,7 +86,10 @@ class CommandContext:
             return "※ 이력이 기준보다 큽니다. /compact로 줄일 수 있습니다."
         return None
 
-    def start_fresh(self, history: list[Message], agent: str = MAIN) -> None:
+    def start_fresh(self, history: list[Message], agent: str = MAIN, memory: list[str] = (), reflections: list[str] = ()) -> None:
+        self.memory.replace(memory)  # 세션 메모리와 교훈은 세션을 따라간다(C92 Q10-7). 프롬프트는 아래 switch나 reload_prompt가 다시 만든다.
+        if self.reflections is not None:
+            self.reflections.replace(reflections)
         self.session.history = history
         if self.session.agents is not None and self.session.agent != agent:  # 세션 파일의 대화 에이전트로(C21 Q12)
             self.session.switch(agent if agent in self.session_agents() else MAIN)
@@ -86,6 +97,7 @@ class CommandContext:
         self.session.trace_started = False  # 바꾼 세션의 추적 파일에도 다음 턴 전에 세션 설정을 쓴다(C9 D27).
         if self.knowledge:
             self.knowledge.seen.clear()
+        self.reload_prompt()
 
     def session_agents(self) -> list[str]:
         """대화 에이전트가 될 수 있는 이름: main과 넘길 수 있는 에이전트."""
@@ -276,22 +288,21 @@ def _sessions(ctx: CommandContext, arg: str) -> str:
     if not records:
         return "저장된 세션이 없습니다."
     lines = []
-    for n, r in enumerate(records, start=1):
+    for r in records:  # 목록 순서 번호는 세션이 늘면 밀리므로 바뀌지 않는 세션 번호 전체를 보인다(C92 Q10-8).
         mark = " ← 지금" if ctx.record is not None and r.id == ctx.record.id else ""
-        lines.append(f"  {n}. {r.name}  ({r.updated.replace('T', ' ')}, {r.turns}턴){mark}")
-    return "\n".join([*lines, "이어 가려면 /session 번호 를 입력하세요."])
+        lines.append(f"  {r.id}  {r.name or '(이름 없음)'}  ({r.updated.replace('T', ' ')}, {r.turns}턴){mark}")
+    return "\n".join([*lines, "이어 가려면 /session 세션번호 를 입력하세요."])
 
 
 def _session(ctx: CommandContext, arg: str) -> str:
-    """/sessions 목록의 번호로 세션을 골라 이어 간다(C9 D13, D25)."""
-    records = ctx.store.list()
-    if not records:
-        return "저장된 세션이 없습니다."
-    if not arg.isdigit() or not 1 <= int(arg) <= len(records):
-        return f"사용법: /session 번호 (1~{len(records)}, 목록은 /sessions)"
+    """세션 번호 전체로 세션을 골라 이어 간다(C9 D13, C92 Q10-8)."""
+    if not arg:
+        return "사용법: /session 세션번호 (목록은 /sessions)"
+    if not ctx.store.exists(arg):
+        return f"없는 세션입니다: {arg} (목록은 /sessions)"
     ctx.save()  # 바꾸기 전 세션을 저장해 둔다.
-    ctx.record = ctx.store.load(records[int(arg) - 1].id, ctx.session.config.llm_config.provider)
-    ctx.start_fresh(ctx.record.history, ctx.record.agent)
+    ctx.record = ctx.store.load(arg, ctx.session.config.llm_config.provider)
+    ctx.start_fresh(ctx.record.history, ctx.record.agent, ctx.record.memory, ctx.record.reflections)
     if ctx.tracer:
         ctx.tracer.session_id, ctx.tracer.turn = ctx.record.id, ctx.record.turns  # 같은 파일에서 턴 번호가 겹치지 않게 이어 센다
         ctx.tracer.record("session_resume", None, name=ctx.record.name)
@@ -313,19 +324,27 @@ def _session_name(ctx: CommandContext, arg: str) -> str:
 
 def _session_new(ctx: CommandContext, arg: str) -> str:
     ctx.save()
-    ctx.record = None
+    session_id = new_session_id()
+    ctx.record = SessionRecord(id=session_id, name="", provider=ctx.session.config.llm_config.provider)  # 이름은 첫 턴에 붙인다.
     ctx.start_fresh([])
     if ctx.tracer:
-        ctx.tracer.session_id, ctx.tracer.turn = new_session_id(), 0
-    return "새 세션을 시작합니다."
+        ctx.tracer.session_id, ctx.tracer.turn = session_id, 0
+    return f"새 세션을 시작합니다: {session_id}"
+
+
+def _numbered(items: list[str]) -> list[str]:
+    return [f"  {n}. {text}" for n, text in enumerate(items, start=1)] or ["  (없음)"]
 
 
 def _memory(ctx: CommandContext, arg: str) -> str:
+    """글로벌(보기만)과 세션 메모리를 나눠 보인다(C92 Q10-5)."""
+    shared = ctx.global_memory.items() if ctx.global_memory else []
     items = ctx.memory.items()
-    if not items:
-        return "장기 메모리가 비어 있습니다. /memory-add 내용 으로 더하세요."
-    lines = [f"  {n}. {text}" for n, text in enumerate(items, start=1)]
-    size = count_tokens("\n".join(items))
+    lines = []
+    if ctx.global_memory:
+        lines += [f"글로벌 메모리({ctx.global_memory.path.name}, 모든 세션. 파일을 직접 고칩니다):", *_numbered(shared)]
+    lines += ["세션 메모리(이 세션만. /memory-add 내용, /memory-delete 번호):", *_numbered(items)]
+    size = count_tokens("\n".join([*shared, *items]))
     if size > ctx.memory_warn_tokens:
         lines.append(f"※ 장기 메모리가 {size:,} 토큰입니다(기준 {ctx.memory_warn_tokens:,}). 매 호출마다 보내므로 줄이는 것이 좋습니다.")
     return "\n".join(lines)
@@ -337,7 +356,8 @@ def _memory_add(ctx: CommandContext, arg: str) -> str:
     except ValueError as e:
         return f"{e} 사용법: /memory-add 내용"
     ctx.reload_prompt()
-    return f"장기 메모리 {n}번에 저장했습니다. 다음 턴부터 반영합니다."
+    ctx.save()
+    return f"세션 메모리 {n}번에 저장했습니다. 다음 턴부터 반영합니다."
 
 
 def _number(store: MemoryStore | None, arg: str) -> int | None:
@@ -355,6 +375,7 @@ def _memory_delete(ctx: CommandContext, arg: str) -> str:
         return f"사용법: /memory-delete 번호 (1~{len(ctx.memory.items())})"
     ctx.memory.remove(n)
     ctx.reload_prompt()
+    ctx.save()
     return f"{n}번을 지웠습니다. 다음 턴부터 반영합니다."
 
 
@@ -375,6 +396,7 @@ def _reflection_delete(ctx: CommandContext, arg: str) -> str:
     if n is None:
         return f"사용법: /reflection-delete 번호 (1~{len(ctx.reflections.items()) if ctx.reflections else 0})"
     ctx.reflections.remove(n)
+    ctx.save()
     return f"교훈 {n}번을 지웠습니다. 다음 reflexion 실행부터 반영합니다."
 
 
@@ -453,13 +475,13 @@ COMMANDS = [
     Command("/tokens", "마지막 턴, 세션 누적, 이력 크기 토큰 보기", _tokens),
     Command("/compact", "오래된 턴을 요약해 이력 줄이기", _compact),
     Command("/sessions", "저장된 세션 목록 보기", _sessions),
-    Command("/session 번호", "목록의 번호로 세션을 골라 이어 가기", _session),
+    Command("/session 세션번호", "세션 번호로 세션을 골라 이어 가기", _session),
     Command("/session-name 새이름", "지금 세션 이름 바꾸기", _session_name),
     Command("/session-new", "새 세션 시작", _session_new),
-    Command("/memory", "장기 메모리 보기", _memory),
-    Command("/memory-add 내용", "장기 메모리에 더하기", _memory_add),
-    Command("/memory-delete 번호", "장기 메모리에서 지우기(확인 후)", _memory_delete, confirm=_memory_delete_confirm),
-    Command("/reflections", "reflexion이 저장한 교훈 보기", _reflections),
+    Command("/memory", "글로벌과 세션 메모리 보기", _memory),
+    Command("/memory-add 내용", "세션 메모리에 더하기", _memory_add),
+    Command("/memory-delete 번호", "세션 메모리에서 지우기(확인 후)", _memory_delete, confirm=_memory_delete_confirm),
+    Command("/reflections", "이 세션에서 reflexion이 저장한 교훈 보기", _reflections),
     Command("/reflection-delete 번호", "저장된 교훈 지우기(확인 후)", _reflection_delete, confirm=_reflection_delete_confirm),
     Command("/workflows", "워크플로 목록과 승인 대기 실행 보기", _workflows),
     Command("/workflow 이름 요청", "워크플로 시작(예: /workflow answer-check 질문)", _workflow),

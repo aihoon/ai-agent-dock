@@ -344,3 +344,9 @@ def test_enabled_must_be_true_or_false(tmp_path):
 
     with pytest.raises(ValueError, match="enabled"):
         load_config(path)
+
+
+def test_ask_user_without_an_answer_is_cancelled():  # C92: 서버가 답을 받지 못하면(시간 초과, 연결 끊김, 취소) None
+    from ai_agent_dock.core.hitl.clarify import CANCELLED, make_ask_user_tool
+
+    assert make_ask_user_tool(lambda prompt: None).func(question="어디에?") == CANCELLED

@@ -1,0 +1,13 @@
+.env
+.env.*
+!.env.example
+.venv
+.git
+data
+logs
+mcp.json
+safety.json
+hooks.json
+graphify-out
+**/__pycache__
+.pytest_cache

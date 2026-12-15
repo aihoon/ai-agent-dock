@@ -9,6 +9,8 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=1.11.0",
+    "fastapi>=0.168.1",
+    "httpx>=0.28.1",
     "jsonschema>=4.26.0",
     "langgraph>=1.2.16",
     "langgraph-checkpoint-sqlite>=3.1.2",
@@ -16,10 +18,13 @@ dependencies = [
     "openai>=3.24.0",
     "python-dotenv>=1.2.4",
     "tiktoken>=0.14.0",
+    "uvicorn>=0.54.0",
 ]
 
 [project.scripts]
 evals = "ai_agent_dock.evals_cli:main"  # uv run evals: 실제 모델 평가(uv run pytest --live와 같다)
+agent-dock-server = "ai_agent_dock.server.app:main"  # uv run agent-dock-server: API 서버(C92)
+agent-dock = "ai_agent_dock.server.client:main"  # uv run agent-dock: 터미널 client(C92)
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]

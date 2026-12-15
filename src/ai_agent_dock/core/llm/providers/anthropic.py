@@ -13,6 +13,7 @@ from anthropic import Anthropic  # 절대 import이므로 이 파일 이름(anth
 
 from ai_agent_dock.env import env_int, env_str
 
+from . import client_options
 from ..types import (
     AssistantMessage,
     LLMConfig,
@@ -32,7 +33,7 @@ DEFAULT_MAX_TOKENS = 16000  # 스트리밍을 쓰지 않는 요청에 권장되�
 @cache
 def _client() -> Anthropic:
     # ANTHROPIC_API_KEY 등 인증 정보는 SDK가 환경에서 읽는다. 연결을 재사용하려고 한 번만 만든다.
-    return Anthropic()
+    return Anthropic(**client_options())  # 제한 시간과 재시도는 .env로 정한다(C92 Q11).
 
 
 def to_messages(history: list[Message]) -> list[dict[str, Any]]:

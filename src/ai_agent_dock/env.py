@@ -40,8 +40,8 @@ def env_float(name: str, default: float) -> float:
     return value
 
 
-def env_int(name: str, default: int | None = None) -> int | None:
-    """양의 정수 설정을 읽는다. 값이 없거나 비어 있으면 default, 잘못된 값이면 이름을 밝혀 오류를 낸다."""
+def env_int(name: str, default: int | None = None, minimum: int = 1) -> int | None:
+    """정수 설정(기본은 1 이상)을 읽는다. 값이 없거나 비어 있으면 default, 잘못된 값이면 이름을 밝혀 오류를 낸다."""
     raw = os.environ.get(name)
     if raw is None or raw.strip() == "":
         return default
@@ -49,6 +49,6 @@ def env_int(name: str, default: int | None = None) -> int | None:
         value = int(raw)
     except ValueError:
         raise ValueError(f"{name}은 정수여야 한다: {raw!r}") from None
-    if value <= 0:
-        raise ValueError(f"{name}은 1 이상이어야 한다: {value}")
+    if value < minimum:
+        raise ValueError(f"{name}은 {minimum} 이상이어야 한다: {value}")
     return value
